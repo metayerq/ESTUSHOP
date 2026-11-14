@@ -33,14 +33,18 @@
    relève ICI seulement — les remonter dans `dashboard.css` toucherait onze autres écrans. */
 .page .db-btn { min-height:38px; }
 
-.fx-kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(190px,100%), 1fr));
-  gap:12px; margin-bottom:16px; }
+/* ⚠️ DEUX KPI, PAS QUATRE. « Nb scannées » et « total d'achats » ne demandent aucune action :
+   ils descendent en légende (fx-subcap). On ne garde en grand que les deux chiffres qui, non
+   nuls, veulent dire « va corriger quelque chose » — l'argent hors coûts, et les factures à relire. */
+.fx-kpis { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:8px; }
+.fx-subcap { font-size:12.5px; color:var(--db-muted); margin:0 0 16px; }
 .fx-kpi { background:var(--db-card); border:1px solid var(--db-line); border-radius:12px;
   padding:16px 18px; }
 .fx-kpi b { display:block; font-size:25px; font-weight:600; letter-spacing:-.01em;
   font-variant-numeric:tabular-nums; line-height:1.1; }
 .fx-kpi span { display:block; font-size:12.5px; color:var(--db-muted); margin-top:6px; line-height:1.45; }
 .fx-kpi.fx-chaud b { color:var(--db-red); }
+.fx-kpi.fx-warn b { color:var(--db-amber); }
 
 .fx-liste { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
 /* ⚠️ MESURÉ À 4,21:1, SOUS LE SEUIL DE 4,5. Du 11,5 px en capitales espacées et en gris
@@ -73,6 +77,35 @@
 .fx-ok  { color:var(--db-green); border-color:currentColor; }
 .fx-mou { color:var(--db-amber); border-color:currentColor; }
 .fx-ko  { color:var(--db-red);   border-color:currentColor; }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════
+   LA LISTE EN RANGÉES, PAS EN TABLEAU, ET TRIÉE PAR URGENCE.
+
+   ⚠️ UNE SEULE COLONNE DE STATUT. « Rattachement » et « Lecture » disaient toutes les deux
+   « faut-il aller relire ». On fusionne en une pastille qui porte le motif LE PLUS GRAVE, et
+   un liseré gauche (rouge / ambre) fait remonter l'œil avant même qu'on lise. Les factures à
+   relire sont remontées en tête par `poserListe` : on ne cherche plus le problème dans la liste.
+   ══════════════════════════════════════════════════════════════════════════════════════════ */
+.fx-rows { display:flex; flex-direction:column; }
+.fx-row { display:grid; grid-template-columns:1fr auto; gap:4px 14px; align-items:center;
+  padding:13px 2px 13px 12px; border-top:1px solid var(--db-line);
+  border-left:3px solid transparent; cursor:pointer; }
+.fx-row:first-child { border-top:0; }
+.fx-row:hover { background:var(--db-hover, rgba(0,0,0,.03)); }
+.fx-row[aria-selected="true"] { background:var(--db-hover, rgba(0,0,0,.05)); }
+.fx-row.att { border-left-color:var(--db-red); }
+.fx-row.att.soft { border-left-color:var(--db-amber); }
+.fx-row-main { display:flex; align-items:baseline; gap:9px; flex-wrap:wrap; min-width:0; }
+.fx-row .fx-four { font-weight:600; font-size:15px; }
+.fx-row .fx-ref { font-size:12.5px; color:var(--db-muted); margin-top:0;
+  font-family:ui-monospace, "SF Mono", Menlo, monospace; }
+.fx-row-tot { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-size:14px;
+  text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.fx-row-status { grid-column:1 / -1; }
+
+/* Le dépli des champs rares de l'en-tête (NIF, hors taxe, TVA) : un lien discret, pas un bouton. */
+.fx-plus { background:none; border:0; color:var(--db-accent, #635BFF); font:inherit; font-size:13px;
+  font-weight:500; cursor:pointer; padding:0; margin:-6px 0 14px; }
 
 .fx-detail { margin-top:16px; }
 /* ⚠️ EN `flex-wrap`, LES SEPT CHAMPS S'ÉTALAIENT SUR TROIS À CINQ RANGS IRRÉGULIERS, chacun
@@ -236,7 +269,7 @@
    les règles de base est écrasée par elles — tout un bloc mobile est déjà mort en silence
    comme ça. */
 @media (max-width:760px) {
-  .fx-liste td:first-child { white-space:nowrap; }
+  .fx-kpis { grid-template-columns:1fr; }
   .fx-kpi b { font-size:21px; }
   .fx-barre label { flex:1 1 140px; }
   /* La flèche pivote : « ceci devient cela » se lit de haut en bas quand la place manque. */
@@ -270,17 +303,10 @@
   </div>
 
   <div class="fx-kpis" id="fx-kpis"></div>
+  <p class="fx-subcap" id="fx-subcap"></p>
 
-  <div class="db-card" style="padding:20px 22px">
-    <div class="fx-cadre">
-      <table class="fx-liste">
-        <thead><tr>
-          <th>Date</th><th>Fournisseur</th><th class="fx-num">Total</th>
-          <th class="fx-num">Lignes</th><th>Rattachement</th><th>Lecture</th>
-        </tr></thead>
-        <tbody id="fx-corps"></tbody>
-      </table>
-    </div>
+  <div class="db-card" style="padding:14px 16px">
+    <div class="fx-rows" id="fx-corps"></div>
     <div class="fx-vide" id="fx-vide" hidden></div>
   </div>
 
@@ -352,9 +378,6 @@ function remplirFournisseurs(liste) {
 function poserKpis(t, faturas) {
   const manque = t.hors_custos_cents || 0;
   const cartes = [
-    ['<b>' + (t.faturas || 0) + '</b><span>' +
-      (t.faturas === 1 ? 'facture scannée' : 'factures scannées') + '</span>', ''],
-    ['<b>' + eur(t.total_cents || 0) + '</b><span>d’achats sur la période</span>', ''],
     /* ⚠️ CE CHIFFRE EST LA RAISON D'ÊTRE DE L'ÉCRAN, ET IL COMPTE DEUX PANNES, PAS UNE. Une
        ligne sans ingrédient n'entre dans aucun coût — c'est la panne évidente. Mais une ligne
        RATTACHÉE dont l'unité n'a pas su se convertir n'y entre pas davantage, et celle-là a
@@ -365,9 +388,15 @@ function poserKpis(t, faturas) {
           + ' rattachée(s) sans quantité de référence' : '') + '</span>',
       manque > 0 ? ' fx-chaud' : ''],
     ['<b>' + ((t.com_divergencia || 0) + (t.sem_linhas || 0)) + '</b><span>facture(s) à relire : total et lignes qui ne tombent pas juste</span>',
-      ((t.com_divergencia || 0) + (t.sem_linhas || 0)) > 0 ? ' fx-chaud' : ''],
+      ((t.com_divergencia || 0) + (t.sem_linhas || 0)) > 0 ? ' fx-warn' : ''],
   ];
   $('fx-kpis').innerHTML = cartes.map(c => '<div class="fx-kpi' + c[1] + '">' + c[0] + '</div>').join('');
+
+  /* ⚠️ « NB SCANNÉES » ET « TOTAL D'ACHATS » NE DISPARAISSENT PAS, ILS DESCENDENT EN LÉGENDE.
+     Ce sont des repères de contexte, pas des alertes — ils n'ont pas leur place dans un KPI. */
+  const nf = t.faturas || 0;
+  $('fx-subcap').textContent = nf + ' ' + (nf === 1 ? 'facture scannée' : 'factures scannées')
+    + ' · ' + eur(t.total_cents || 0) + ' d’achats sur la période';
 
   const dates = faturas.map(f => f.data).filter(Boolean).sort();
   $('fx-fenetre').textContent = dates.length
@@ -394,6 +423,21 @@ function etatRattachement(f) {
   return ['fx-ok', 'tout rattaché'];
 }
 
+/* ⚠️ UN SEUL STATUT PAR FACTURE, LE PLUS GRAVE, ET SON RANG D'URGENCE. La liste n'a plus deux
+   colonnes qui disent la même chose : une pastille porte la pire des deux pannes. Le rang
+   (0 = à corriger, 1 = tiède, 2 = sain) remonte les factures à relire en tête. L'ordre des
+   tests EST l'ordre de gravité : une ligne non rattachée prime sur une conversion ratée. */
+function etatGlobal(f) {
+  if (!f.linhas) return ['fx-ko', 'aucune ligne lue', 0];
+  if (f.ecart_cents !== null && Math.abs(f.ecart_cents) > 1)
+    return ['fx-ko', 'écart de ' + eur(Math.abs(f.ecart_cents)), 0];
+  if (f.linhas_sem_ingrediente)
+    return ['fx-ko', f.linhas_sem_ingrediente + '/' + f.linhas + ' sans ingrédient', 0];
+  if (f.linhas_sem_valor)
+    return ['fx-mou', plur(f.linhas_sem_valor, 'ligne') + ' sans valeur', 1];
+  return ['fx-ok', 'tout dans les coûts', 2];
+}
+
 function poserListe(faturas) {
   if (!faturas.length) {
     $('fx-corps').innerHTML = '';
@@ -404,18 +448,24 @@ function poserListe(faturas) {
     return;
   }
   $('fx-vide').hidden = true;
-  $('fx-corps').innerHTML = faturas.map(f => {
-    const [cl, txt] = etatLecture(f);
-    const [cr, txr] = etatRattachement(f);
-    return '<tr data-id="' + f.id + '"' + (CHOISIE === f.id ? ' aria-selected="true"' : '') + '>'
-      + '<td>' + esc(jour(f.data)) + '</td>'
-      + '<td><div class="fx-four">' + (esc(f.fornecedor) || '<span class="fx-nul">fournisseur non lu</span>')
-      + '</div><div class="fx-ref">' + esc(f.numero || '—') + '</div></td>'
-      + '<td class="fx-num">' + eur(f.total_cents) + '</td>'
-      + '<td class="fx-num">' + f.linhas + '</td>'
-      + '<td><span class="fx-puce ' + cr + '">' + esc(txr) + '</span></td>'
-      + '<td><span class="fx-puce ' + cl + '">' + esc(txt) + '</span></td>'
-      + '</tr>';
+  /* ⚠️ TRI PAR URGENCE, STABLE. Les factures à relire en tête ; à rang égal, on garde l'ordre
+     du serveur (date décroissante). Un tri non stable ferait danser la liste à chaque
+     rechargement, et on ne retrouverait plus la facture qu'on vient d'ouvrir. */
+  const tri = faturas.map((f, i) => [f, i]).sort((a, b) => {
+    const d = etatGlobal(a[0])[2] - etatGlobal(b[0])[2];
+    return d !== 0 ? d : a[1] - b[1];
+  }).map(x => x[0]);
+  $('fx-corps').innerHTML = tri.map(f => {
+    const [cl, txt, rang] = etatGlobal(f);
+    const att = rang === 0 ? ' att' : (rang === 1 ? ' att soft' : '');
+    return '<div class="fx-row' + att + '" data-id="' + f.id + '"'
+      + (CHOISIE === f.id ? ' aria-selected="true"' : '') + '>'
+      + '<div class="fx-row-main"><span class="fx-four">'
+      + (esc(f.fornecedor) || '<span class="fx-nul">fournisseur non lu</span>')
+      + '</span><span class="fx-ref">' + esc(f.numero || 'sans n°') + ' · ' + esc(jour(f.data)) + '</span></div>'
+      + '<div class="fx-row-tot">' + eur(f.total_cents) + '</div>'
+      + '<div class="fx-row-status"><span class="fx-puce ' + cl + '">' + esc(txt) + '</span></div>'
+      + '</div>';
   }).join('');
 }
 
@@ -424,7 +474,7 @@ function poserListe(faturas) {
    SILENCE : le navigateur ignore l'attribut invalide, la page s'affiche, et plus rien ne
    répond au clic. C'est exactement ce qui a rendu `/inventario` inerte pendant des semaines. */
 $('fx-corps').addEventListener('click', e => {
-  const tr = e.target.closest('tr[data-id]');
+  const tr = e.target.closest('[data-id]');
   if (tr) ouvrir(Number(tr.dataset.id));
 });
 
@@ -481,7 +531,7 @@ async function ecrire(url, methode, corps, champ) {
 
 async function ouvrir(id) {
   CHOISIE = id;
-  document.querySelectorAll('#fx-corps tr[data-id]').forEach(tr => {
+  document.querySelectorAll('#fx-corps [data-id]').forEach(tr => {
     tr.toggleAttribute('aria-selected', Number(tr.dataset.id) === id);
   });
   const boite = $('fx-detail');
@@ -634,8 +684,6 @@ function fiche(l) {
     + champ('qty', l.qty, 'fx-court fx-nombre') + unite(l.unit) + '</div></label>'
     + '<label class="fx-champ"><span>Total de la ligne</span>'
     + centimes('line_total_cents', l.line_total_cents) + '</label>'
-    + '<label class="fx-champ"><span>Prix unitaire imprimé</span>'
-    + centimes('unit_price_cents', l.unit_price_cents) + '</label>'
     + '</div></div>'
 
     + '<div class="fx-fleche" aria-hidden="true">&rarr;</div>'
@@ -671,15 +719,21 @@ function dessiner(boite, d) {
   const f = d.fatura, r = d.resumo, lignes = d.linhas || [];
   const [cl, txt] = etatLecture(r);
 
-  const entete = [
+  /* ⚠️ L'EN-TÊTE SE REPLIE : fournisseur / numéro / date / total restent sous les yeux, NIF,
+     hors taxe et TVA passent derrière un « + ». Ils se corrigent rarement à la main — les
+     garder au premier plan allongeait l'écran sans servir le geste courant. */
+  const ligneEntete = x => '<label><span>' + x[0] + '</span>' + x[1] + '</label>';
+  const prim = [
     ['Fournisseur', champ('fornecedor', f.fornecedor)],
     ['Numéro', champ('numero', f.numero)],
     ['Date', '<input class="fx-ed" type="date" data-champ="data" value="' + esc(f.data || '') + '">'],
+    ['Total €', centimes('total_cents', f.total_cents)],
+  ].map(ligneEntete).join('');
+  const sec = [
     ['NIF', champ('nif', f.nif)],
     ['Hors taxe €', centimes('subtotal_cents', f.subtotal_cents)],
     ['TVA €', centimes('vat_cents', f.vat_cents)],
-    ['Total €', centimes('total_cents', f.total_cents)],
-  ].map(x => '<label><span>' + x[0] + '</span>' + x[1] + '</label>').join('');
+  ].map(ligneEntete).join('');
 
   /* ⚠️ UN `<select>` DE CENT ENTRÉES NE SE CHERCHE PAS, IL SE FAIT DÉFILER. Avec un
      `<input list>`, taper « jam » suffit — et le champ accepte un nom absent de la liste,
@@ -694,7 +748,9 @@ function dessiner(boite, d) {
     : '<div class="fx-vide">Le scan n’a extrait aucune ligne de cette facture. '
       + 'Son total est connu, mais rien de ce qu’elle contient n’alimente les coûts.</div>';
 
-  boite.innerHTML = '<div class="fx-entete">' + entete + '</div>'
+  boite.innerHTML = '<div class="fx-entete">' + prim + '</div>'
+    + '<button type="button" class="fx-plus" id="fx-plus">+ NIF, hors taxe, TVA</button>'
+    + '<div class="fx-entete" id="fx-sec" hidden>' + sec + '</div>'
     + '<div class="fx-barre" style="margin-bottom:14px">'
     + '<span class="fx-puce ' + cl + '">' + esc(txt) + '</span>'
     + '<span style="font-size:13px;color:var(--db-muted)">'
@@ -844,6 +900,12 @@ function rafraichirLigne(tr, d) {
 
 $('fx-detail').addEventListener('click', async e => {
   if (!FATURE) return;
+  /* Le dépli des champs rares de l'en-tête — pas une écriture, juste un affichage. */
+  if (e.target.id === 'fx-plus') {
+    const s = $('fx-sec');
+    if (s) { s.hidden = !s.hidden; e.target.textContent = (s.hidden ? '+' : '–') + ' NIF, hors taxe, TVA'; }
+    return;
+  }
   const creer = e.target.closest('[data-neuf-creer]');
   if (creer) {
     const tr = creer.closest('[data-linha]');
